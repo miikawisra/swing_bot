@@ -1,7 +1,7 @@
 import time
 from datetime import datetime, timedelta
 from typing import Literal
-
+import sys
 import pytz
 from rich.console import Console
 from alpaca.trading.client import TradingClient
@@ -131,9 +131,15 @@ def get_market_schedule(date: datetime) -> tuple[datetime, datetime] | None:
             return None
 
         day = calendar[0]
-        # day.open and day.close are already timezone-aware datetime objects
-        open_dt = day.open.astimezone(EASTERN)
-        close_dt = day.close.astimezone(EASTERN)
+        open_dt = day.open
+        close_dt = day.close
+        # Alpaca returns naive datetimes in exchange (Eastern) time
+        if open_dt.tzinfo is None:
+            open_dt = EASTERN.localize(open_dt)
+        if close_dt.tzinfo is None:
+            close_dt = EASTERN.localize(close_dt)
+        open_dt = open_dt.astimezone(EASTERN)
+        close_dt = close_dt.astimezone(EASTERN)
 
         return (open_dt, close_dt)
     except Exception as e:
@@ -699,14 +705,39 @@ def bot_main():
         run_trading_cycle()
 
 
+def run_once(force: bool = False) -> None:
+    """Run a single cycle if we are inside a scheduled run window (for GitHub Actions)."""
+    # Fail loudly if credentials are wrong (raises -> red run in Actions)
+    trading_client.get_account()
+
+    now = datetime.now(EASTERN)
+    schedule = get_market_schedule(now)
+    if schedule is None:
+        console.print("[dim]Market closed today, nothing to do[/dim]")
+        return
+
+    if force:
+        run_trading_cycle()
+        return
+
+    open_time, close_time = schedule
+    for rt in calculate_run_times(open_time, close_time):
+        # Allow for GitHub's cron delays: window is -5 min ... +45 min
+        if rt - timedelta(minutes=5) <= now <= rt + timedelta(minutes=45):
+            run_trading_cycle()
+            return
+
+    console.print("[dim]Not inside a scheduled run window, skipping[/dim]")
+
+
 def main():
     """Entry point for the trading bot."""
-    # Validate at least one exit mode is enabled
     if not config.exit.any_exit_enabled:
         console.print("[red]Error: At least one exit mode must be enabled[/red]")
-        console.print(
-            "[dim]Set EMA_EXIT=true, MAX_DAYS > 0, and/or TRAILING_STOP=true in your .env file[/dim]"
-        )
+        return
+
+    if "--once" in sys.argv:
+        run_once(force="--force" in sys.argv)
         return
 
     bot_main()

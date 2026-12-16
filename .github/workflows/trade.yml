@@ -1,0 +1,39 @@
+name: Trading cycle
+
+on:
+  schedule:
+    # UTC times. Both winter (EST) and summer (EDT) variants are listed;
+    # main.py checks that it is inside a real run window, so the wrong one just skips.
+    - cron: "35 13,14 * * 1-5"   # ~09:35 ET
+    - cron: "45 16,17 * * 1-5"   # ~12:45 ET
+    - cron: "30 19,20 * * 1-5"   # ~15:30 ET
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run a cycle even outside the scheduled window"
+        type: boolean
+        default: false
+
+concurrency:
+  group: trading-cycle
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Run one trading cycle
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+          ALPACA_PAPER: "true"
+          TICKER_FILE: tickers.txt
+          # Match your local .env (defaults in config.py are true)
+          EMA_EXIT: "false"
+          TRAILING_STOP: "false"
+        run: uv run python main.py --once ${{ inputs.force && '--force' || '' }}
