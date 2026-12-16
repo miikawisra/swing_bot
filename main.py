@@ -160,6 +160,26 @@ def get_available_capital() -> float:
     account = trading_client.get_account()
     return float(account.buying_power)  # ty:ignore[possibly-missing-attribute, invalid-argument-type]
 
+def get_current_exposure() -> float:
+    """Dollar value of open positions plus unfilled entry orders (longs and shorts)."""
+    positions = trading_client.get_all_positions()
+    exposure = sum(abs(float(p.market_value)) for p in positions)  # ty:ignore[possibly-missing-attribute, invalid-argument-type]
+
+    # nested=True returns bracket orders as one parent order (legs rolled up inside),
+    # so stop-loss / take-profit legs are not counted twice
+    orders = trading_client.get_orders(
+        GetOrdersRequest(status=QueryOrderStatus.OPEN, limit=500, nested=True)
+    )
+    for o in orders:
+        if o.order_class != OrderClass.BRACKET:  # ty:ignore[possibly-missing-attribute]
+            continue  # e.g. trailing stops are exits, not new exposure
+        remaining = float(o.qty or 0) - float(o.filled_qty or 0)  # ty:ignore[possibly-missing-attribute]
+        price = float(o.limit_price or 0)  # ty:ignore[possibly-missing-attribute]
+        if remaining > 0 and price > 0:
+            exposure += remaining * price  # filled part is already in positions
+
+    return exposure
+
 
 def get_position_entry_date(symbol: str) -> datetime | None:
     """
@@ -578,8 +598,16 @@ def run_trading_cycle():
 
     # Step 3: Get available capital
     console.print("\n[bold]Step 3: Checking available capital...[/bold]")
-    available_capital = get_available_capital()
-    console.print(f"[dim]Available buying power: ${available_capital:,.2f}[/dim]")
+    buying_power = get_available_capital()
+    equity = float(trading_client.get_account().equity)  # ty:ignore[possibly-missing-attribute, invalid-argument-type]
+    exposure = get_current_exposure()
+    max_exposure = equity * config.analysis.max_exposure_percent / 100
+    available_capital = max(0.0, min(buying_power, max_exposure - exposure))
+    console.print(
+        f"[dim]Exposure: ${exposure:,.2f} / ${max_exposure:,.2f} "
+        f"({config.analysis.max_exposure_percent:.0f}% of equity ${equity:,.2f}), "
+        f"room for new trades: ${available_capital:,.2f}[/dim]"
+    )
 
     # Step 4: Analyze and filter trade ideas
     console.print("\n[bold]Step 4: Analyzing stocks...[/bold]")

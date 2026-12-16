@@ -129,6 +129,9 @@ class AnalysisConfig:
 
     # Position sizing
     base_risk_percent: float = 0.5  # 0.5% of account per trade
+    
+    # Max share of account equity allowed in open positions + pending entry orders
+    max_exposure_percent: float = 30.0
 
     # Market regime multipliers
     bull_long_multiplier: float = 1.0
@@ -214,6 +217,7 @@ def load_config() -> BotConfig:
 
     analysis = AnalysisConfig(
         base_risk_percent=_parse_float(os.getenv("BASE_RISK_PERCENT"), 0.5),
+        max_exposure_percent=_parse_float(os.getenv("MAX_EXPOSURE_PERCENT"), 30.0),
     )
 
     return BotConfig(
