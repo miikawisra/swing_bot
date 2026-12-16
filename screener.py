@@ -47,6 +47,10 @@ def get_current_price_and_ema(
         if isinstance(df.columns, pd.MultiIndex):
             df = df.xs(ticker, axis=1, level=1)
 
+        df = df.dropna(subset=["Close"])
+        if len(df) < ema_period:
+            return None
+
         df["EMA"] = calculate_ema(df["Close"], ema_period)
 
         current_price = float(df["Close"].iloc[-1])
@@ -75,6 +79,7 @@ def get_market_regime() -> bool:
         # Handle yfinance multi-index columns if present
         if isinstance(spy.columns, pd.MultiIndex):
             spy = spy.xs("SPY", axis=1, level=1)
+            spy = spy.dropna(subset=["Close"])
 
         current_price = float(spy["Close"].iloc[-1])
         sma_200 = float(
@@ -186,6 +191,11 @@ def analyze_stock(
         # Handle yfinance multi-index columns if present
         if isinstance(df.columns, pd.MultiIndex):
             df = df.xs(ticker, axis=1, level=1)
+
+         # Yahoo can return a trailing row with NaN prices (today's candle before/at open)
+        df = df.dropna(subset=["Close"])
+        if len(df) < config.analysis.sma_trend_period:
+            return None
 
         # Calculate Indicators
         df["SMA_50"] = calculate_sma(df["Close"], config.analysis.sma_entry_period)
