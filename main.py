@@ -87,7 +87,7 @@ def analyze(ticker_file: str) -> list[TradeIdea]:
     console.print(f"[bold green]Analyzing {len(tickers)} tickers[/bold green]")
 
     account = trading_client.get_account()
-    account_value = float(account.buying_power)  # ty:ignore[possibly-missing-attribute, invalid-argument-type]
+    account_value = float(account.equity)  # ty:ignore[possibly-missing-attribute, invalid-argument-type]
 
     # Check market regime and adjust position sizing
     # Longs get full size in bull markets, shorts get full size in bear markets
@@ -565,6 +565,12 @@ def run_trading_cycle():
     # Step 2: Get current positions to avoid duplicates
     console.print("\n[bold]Step 2: Getting current positions...[/bold]")
     current_positions = {p.symbol for p in trading_client.get_all_positions()}  # ty:ignore[possibly-missing-attribute]
+        # Also skip tickers with pending (unfilled) orders; otherwise a GTC limit order
+    # that has not filled yet would be duplicated on every cycle
+    open_orders = trading_client.get_orders(
+        GetOrdersRequest(status=QueryOrderStatus.OPEN, limit=500)
+    )
+    current_positions |= {o.symbol for o in open_orders}  # ty:ignore[possibly-missing-attribute]
     if current_positions:
         console.print(f"[dim]Current positions: {', '.join(current_positions)}[/dim]")
     else:
